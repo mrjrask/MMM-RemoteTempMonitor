@@ -163,5 +163,18 @@ test('readLocalThrottled parses sysfs and degrades to null without vcgencmd', as
   assert.equal(await new Promise(resolve => helper.readLocalThrottled(resolve)), 0x50005);
   helper.localThrottleSource = { vcgencmd: false };
   assert.equal(await new Promise(resolve => helper.readLocalThrottled(resolve)), null);
+  // An unreadable sysfs file falls back to vcgencmd instead of giving up.
+  fs.writeFileSync(file, 'garbage\n');
+  helper.localThrottleSource = { sysfs: file };
+  const fakeBin = path.join(dir, 'vcgencmd');
+  fs.writeFileSync(fakeBin, '#!/bin/sh\necho throttled=0x8\n', { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${dir}${path.delimiter}${originalPath}`;
+  try {
+    assert.equal(await new Promise(resolve => helper.readLocalThrottled(resolve)), 0x8);
+    assert.deepEqual(helper.localThrottleSource, { vcgencmd: true });
+  } finally {
+    process.env.PATH = originalPath;
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });

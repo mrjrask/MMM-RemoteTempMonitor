@@ -436,7 +436,17 @@ module.exports = NodeHelper.create({
             return thermal.decodeThrottled(value) ? value : null;
         };
         if (source.sysfs) {
-            fs.readFile(source.sysfs, "utf8", (err, raw) => callback(err ? null : parse(raw)));
+            fs.readFile(source.sysfs, "utf8", (err, raw) => {
+                const value = err ? null : parse(raw);
+                if (value !== null) {
+                    callback(value);
+                    return;
+                }
+                // Unreadable or unparseable sysfs: switch to vcgencmd from now on.
+                delete source.sysfs;
+                source.vcgencmd = true;
+                this.readLocalThrottled(callback);
+            });
             return;
         }
         if (!source.vcgencmd) {
