@@ -11,7 +11,8 @@ This service reads the CPU temperature from the Raspberry Pi's thermal sensor an
 - Reads CPU temperature directly from Raspberry Pi thermal sensor
 - Broadcasts temperature in both Celsius and Fahrenheit
 - Exposes the latest local reading at `http://<remote-pi-ip>:9876/temps` for direct browser diagnostics
-- **Automatically detects Raspberry Pi model** (Pi 0W, 0W2, 2, 3, 4, 5, CM5)
+- **Automatically detects Raspberry Pi model** (`1`, `0`, `0W`, `0W2`, `2`, `3`, `3B+`, `3A+`, `CM1`, `CM3`, `CM3+`, `4`, `400`, `CM4`, `5`, `500`, `CM5`) so MagicMirror can use the right thermal limits
+- **Reports firmware throttle state** (`vcgencmd get_throttled`) so MagicMirror can flag active throttling and under-voltage
 - **Automatically detects RAM size** (512MB, 1GB, 2GB, 4GB, 8GB, 16GB)
 - Includes hostname for device identification
 - Runs as a systemd service (auto-starts on boot)
@@ -140,10 +141,15 @@ The service broadcasts JSON messages in the following format:
     "fahrenheit": 113.4
   },
   "pi_model": "4",
+  "pi_model_name": "Raspberry Pi 4 Model B Rev 1.5",
   "pi_ram": "4GB",
+  "throttled": 0,
+  "service_version": "1.3.0",
   "timestamp": 1700000000
 }
 ```
+
+`pi_model_name` is the full board name from `/proc/device-tree/model`. `throttled` is the `vcgencmd get_throttled` bitmask, read from sysfs or `vcgencmd`: bit 0 under-voltage, bit 1 ARM frequency capped, bit 2 throttled, bit 3 soft temperature limit active (all "right now"), and bits 16-19 the same conditions since boot. Either field is omitted when it can't be read. The service account needs read access to that sysfs file or to `vcgencmd`; the default `pi` user is in the `video` group, which allows `vcgencmd`.
 
 ## Troubleshooting
 

@@ -9,6 +9,7 @@ const os = require("os");
 const fs = require("fs");
 const { execFile } = require("child_process");
 const protocol = require("./lib/protocol");
+const thermal = require("./lib/thermal");
 const http = require("http");
 const path = require("path");
 
@@ -215,7 +216,9 @@ module.exports = NodeHelper.create({
                 celsius: validated.celsius,
                 fahrenheit: validated.fahrenheit,
                 pi_model: data.pi_model || null,
+                pi_model_name: data.pi_model_name || null,
                 pi_ram: data.pi_ram || null,
+                throttled: Number.isSafeInteger(data.throttled) ? data.throttled : null,
                 platform: data.platform || null,
                 cpu_arch: data.cpu_arch || null,
                 service_version: data.service_version || null,
@@ -382,24 +385,72 @@ module.exports = NodeHelper.create({
     },
 
     getLocalHostHardwareInfo: function() {
-        let modelNumber = null;
+        let modelName = null;
 
         try {
-            const modelText = fs.readFileSync("/proc/device-tree/model", "utf8").replace(/\u0000/g, "").trim();
-            const modelMatch = modelText.match(/Raspberry Pi\s+(\d+)/i);
-            if (modelMatch) {
-                modelNumber = modelMatch[1];
-            }
+            modelName = fs.readFileSync("/proc/device-tree/model", "utf8").replace(/\u0000/g, "").trim() || null;
         } catch (err) {
             // Ignore: this file won't exist on non-Raspberry Pi hosts.
         }
 
+        const model = thermal.parsePiModel(modelName);
+        const isPi = Boolean(model) || /raspberry pi/i.test(modelName || "");
         const totalMemoryGb = Math.round(os.totalmem() / (1024 ** 3));
 
         return {
-            model: modelNumber,
+            model,
+            modelName: isPi ? modelName : null,
+            // Lets a non-Pi MagicMirror host use the desktop color scale.
+            platform: isPi ? null : os.platform(),
             ram: `${totalMemoryGb}GB`
         };
+    },
+
+    findThrottledSysfsPath: function() {
+        // Pi firmware exposes the `vcgencmd get_throttled` mask at
+        // /sys/devices/platform/soc*/<...>firmware/get_throttled on recent kernels.
+        const platformDir = "/sys/devices/platform";
+        try {
+            for (const soc of fs.readdirSync(platformDir).filter(name => name.startsWith("soc"))) {
+                const socDir = path.join(platformDir, soc);
+                for (const entry of fs.readdirSync(socDir).filter(name => name.endsWith("firmware"))) {
+                    const candidate = path.join(socDir, entry, "get_throttled");
+                    if (fs.existsSync(candidate)) return candidate;
+                }
+            }
+        } catch (err) {
+            // Not a Raspberry Pi kernel.
+        }
+        return null;
+    },
+
+    readLocalThrottled: function(callback) {
+        if (this.localThrottleSource === undefined) {
+            const sysfsPath = this.findThrottledSysfsPath();
+            this.localThrottleSource = sysfsPath ? { sysfs: sysfsPath } : { vcgencmd: true };
+        }
+        const source = this.localThrottleSource;
+        const parse = text => {
+            const raw = String(text).trim().replace(/^throttled=/, "");
+            const value = /^(0x)?[0-9a-f]+$/i.test(raw) ? parseInt(raw, 16) : NaN;
+            return thermal.decodeThrottled(value) ? value : null;
+        };
+        if (source.sysfs) {
+            fs.readFile(source.sysfs, "utf8", (err, raw) => callback(err ? null : parse(raw)));
+            return;
+        }
+        if (!source.vcgencmd) {
+            callback(null);
+            return;
+        }
+        execFile("vcgencmd", ["get_throttled"], { timeout: 1500 }, (err, stdout) => {
+            if (err) {
+                if (err.code === "ENOENT") source.vcgencmd = false;
+                callback(null);
+                return;
+            }
+            callback(parse(stdout));
+        });
     },
 
     startLocalMachineMonitor: function() {
@@ -416,20 +467,35 @@ module.exports = NodeHelper.create({
                     return;
                 }
 
+                const publish = throttled => {
+                    if (this.stopping) return;
+                    this.devices.__local_machine__ = {
+                        deviceId: "__local_machine__",
+                        hostname: `${os.hostname()} (host)`,
+                        celsius,
+                        fahrenheit: (celsius * 9 / 5) + 32,
+                        pi_model: hostHardware.model,
+                        pi_model_name: hostHardware.modelName,
+                        pi_ram: hostHardware.ram,
+                        platform: hostHardware.platform,
+                        throttled,
+                        lastSeen: Date.now(),
+                        ip: "127.0.0.1"
+                    };
+                    this.latestUpdateAt = Date.now();
 
-                this.devices.__local_machine__ = {
-                    deviceId: "__local_machine__",
-                    hostname: `${os.hostname()} (host)`,
-                    celsius,
-                    fahrenheit: (celsius * 9 / 5) + 32,
-                    pi_model: hostHardware.model,
-                    pi_ram: hostHardware.ram,
-                    lastSeen: Date.now(),
-                    ip: "127.0.0.1"
+                    this.queueUpdate("TEMPERATURE_UPDATE");
                 };
-                this.latestUpdateAt = Date.now();
 
-                this.queueUpdate("TEMPERATURE_UPDATE");
+                if (hostHardware.modelName) {
+                    pending = true;
+                    this.readLocalThrottled(throttled => {
+                        pending = false;
+                        publish(throttled);
+                    });
+                } else {
+                    publish(null);
+                }
             });
         };
 

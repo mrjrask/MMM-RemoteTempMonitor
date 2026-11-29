@@ -10,10 +10,10 @@ import sys
 from pathlib import Path
 
 try:
-    from broadcaster_common import sign_message, DiagnosticsServer
+    from broadcaster_common import sign_message, DiagnosticsServer, parse_pi_model, clean_model_name, ThrottleReader
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from broadcaster_common import sign_message, DiagnosticsServer
+    from broadcaster_common import sign_message, DiagnosticsServer, parse_pi_model, clean_model_name, ThrottleReader
 import time
 import platform
 import logging
@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
 # Keep in sync with remote-service/VERSION (checked by tests)
-SERVICE_VERSION = "1.2.0"
+SERVICE_VERSION = "1.3.0"
 
 # Configuration
 BROADCAST_PORT = 9876
@@ -80,8 +80,10 @@ class TemperatureBroadcaster:
         self.latest_snapshot = None
         self.snapshot_lock = threading.Lock()
         self.targets = self._get_targets()
-        self.pi_model = self.get_pi_model()
+        self.pi_model_name = self.get_pi_model_name()
+        self.pi_model = self._parse_pi_model(self.pi_model_name) if self.pi_model_name else None
         self.pi_ram = self.get_pi_ram()
+        self.throttle_reader = ThrottleReader()
         self._setup_socket()
         self._setup_http_server()
 
@@ -134,7 +136,7 @@ class TemperatureBroadcaster:
             self.http_server = None
             self.http_thread = None
 
-    def update_latest_snapshot(self, temp_celsius):
+    def update_latest_snapshot(self, temp_celsius, throttled=None):
         """Store the latest temperature reading for the HTTP endpoint."""
         if temp_celsius is None:
             return
@@ -149,7 +151,9 @@ class TemperatureBroadcaster:
                     "fahrenheit": temp_fahrenheit
                 },
                 "pi_model": self.pi_model,
+                "pi_model_name": getattr(self, "pi_model_name", None),
                 "pi_ram": self.pi_ram,
+                "throttled": throttled,
                 "service_version": SERVICE_VERSION,
                 "timestamp": int(time.time())
             }
@@ -200,7 +204,9 @@ class TemperatureBroadcaster:
                 "fahrenheit": fahrenheit
             },
             "pi_model": snapshot["pi_model"],
+            "pi_model_name": snapshot.get("pi_model_name"),
             "pi_ram": snapshot["pi_ram"],
+            "throttled": snapshot.get("throttled"),
             "service_version": snapshot["service_version"],
             "lastSeen": snapshot["timestamp"] * 1000,
             "ip": None
@@ -218,61 +224,44 @@ class TemperatureBroadcaster:
 
         return targets
 
-    def get_pi_model(self):
-        """
-        Detect Raspberry Pi model and map to simplified name
-        Returns: Model string like "4", "5", "0W", "0W2", "2", "3", "CM5", or None
-        """
+    def get_pi_model_name(self):
+        """Read the full board name, e.g. "Raspberry Pi 3 Model B Plus Rev 1.3"."""
         try:
-            # Try reading from device-tree model file first
             model_file = Path(MODEL_FILE)
             if model_file.exists():
-                model_str = model_file.read_text().strip().lower()
-                return self._parse_pi_model(model_str)
+                return clean_model_name(model_file.read_text())
 
-            # Fallback to cpuinfo
             cpuinfo_file = Path(CPUINFO_FILE)
             if cpuinfo_file.exists():
-                cpuinfo = cpuinfo_file.read_text().lower()
-                # Look for Model line in cpuinfo
-                for line in cpuinfo.split('\n'):
-                    if line.startswith('model') and 'raspberry pi' in line:
-                        return self._parse_pi_model(line)
+                for line in cpuinfo_file.read_text().split('\n'):
+                    key, _, value = line.partition(':')
+                    if key.strip().lower() == 'model' and 'raspberry pi' in value.lower():
+                        return clean_model_name(value)
 
             return None
         except Exception as e:
             logger.warning(f"Could not detect Pi model: {e}")
             return None
 
+    def get_pi_model(self):
+        """
+        Detect Raspberry Pi model and map to simplified name
+        Returns: e.g. "5", "500", "CM5", "4", "400", "CM4", "3B+", "3A+", "3",
+        "CM3", "2", "0W2", "0W", "0", "1", or None
+        """
+        return self._parse_pi_model(self.get_pi_model_name())
+
     def _parse_pi_model(self, model_str):
         """Parse model string and return simplified model name"""
-        model_str = model_str.lower()
+        return parse_pi_model(model_str)
 
-        # Pi 5
-        if 'pi 5' in model_str:
-            return "5"
-        # Compute Module 5
-        elif 'compute module 5' in model_str or 'cm5' in model_str:
-            return "CM5"
-        # Pi 4
-        elif 'pi 4' in model_str:
-            return "4"
-        # Pi 3
-        elif 'pi 3' in model_str:
-            return "3"
-        # Pi 2
-        elif 'pi 2' in model_str:
-            return "2"
-        # Pi Zero 2 W
-        elif 'zero 2' in model_str:
-            return "0W2"
-        # Pi Zero W (original)
-        elif 'zero w' in model_str or 'zero wireless' in model_str:
-            return "0W"
-        # Pi Zero (non-wireless)
-        elif 'zero' in model_str:
-            return "0W"
-        else:
+    def get_throttled(self):
+        """Firmware throttle bitmask (see `vcgencmd get_throttled`), or None."""
+        try:
+            reader = getattr(self, "throttle_reader", None)
+            return reader.read() if reader else None
+        except Exception as e:
+            logger.debug(f"Could not read throttle state: {e}")
             return None
 
     def get_pi_ram(self):
@@ -335,7 +324,7 @@ class TemperatureBroadcaster:
             logger.error(f"Error reading temperature: {e}")
             return None
 
-    def create_message(self, temp_celsius):
+    def create_message(self, temp_celsius, throttled=None):
         """Create JSON message with temperature data"""
         if temp_celsius is None:
             return None
@@ -351,10 +340,15 @@ class TemperatureBroadcaster:
                 "fahrenheit": temp_fahrenheit
             },
             "pi_model": self.pi_model,
+            "pi_model_name": getattr(self, "pi_model_name", None),
             "pi_ram": self.pi_ram,
+            "throttled": throttled,
             "service_version": SERVICE_VERSION,
             "timestamp": int(time.time())
         }
+        # Omit unknown optional fields to keep packets small and old receivers happy.
+        message = {key: value for key, value in message.items()
+                   if value is not None or key in ("pi_model", "pi_ram")}
 
         if self.shared_secret:
             message["hmac"] = self._sign_message(message)
@@ -393,8 +387,9 @@ class TemperatureBroadcaster:
                 temp = self.get_cpu_temperature()
 
                 if temp is not None:
-                    self.update_latest_snapshot(temp)
-                    message = self.create_message(temp)
+                    throttled = self.get_throttled()
+                    self.update_latest_snapshot(temp, throttled)
+                    message = self.create_message(temp, throttled)
                     if message and self.broadcast(message):
                         logger.debug(f"Broadcast: {self.hostname} - {temp}°C ({(temp * 9/5) + 32:.1f}°F)")
                 else:

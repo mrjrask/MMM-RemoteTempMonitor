@@ -21,7 +21,7 @@ import subprocess
 import time
 
 # Keep in sync with remote-service/VERSION (checked by tests)
-SERVICE_VERSION = "1.2.0"
+SERVICE_VERSION = "1.3.0"
 
 # Configuration
 BROADCAST_PORT = 9876

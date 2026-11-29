@@ -12,6 +12,8 @@ MMM-RemoteTempMonitor displays real-time CPU temperatures from Raspberry Pi devi
 
 - **Real-time monitoring** - Displays CPU temperatures from multiple Raspberry Pi devices
 - **Color-coded display** - Temperature values change color from green (normal) to purple (critical)
+- **Model-aware color scales** - Each device is colored against its own throttling limits (Pi 4/5, Pi 3B+, older Pis, Mac/Windows)
+- **Live throttle flags** - Pis report their firmware throttle state; `THR` and `UV` badges show active throttling and under-voltage
 - **Automatic discovery** - Devices are automatically detected when they broadcast
 - **Hostname identification** - Each device is identified by its hostname
 - **Dual temperature units** - Shows both Celsius and Fahrenheit (configurable)
@@ -21,7 +23,7 @@ MMM-RemoteTempMonitor displays real-time CPU temperatures from Raspberry Pi devi
 
 ## Color Scale
 
-The temperature display uses an intuitive color scale:
+The temperature display uses an intuitive color scale. The ranges below are the default (Raspberry Pi 4/5) scale; other boards use the scales in [Per-Model Thermal Profiles](#per-model-thermal-profiles):
 
 - 🟢 **Green** (< 50°C) - Normal operating temperature
 - 🟢 **Lime** (50-55°C) - Warm
@@ -117,7 +119,11 @@ Here are the configuration options for the MagicMirror module:
 | `aggregateEndpointPath` | HTTP path on `aggregatePort` that serves the aggregate temperature snapshot | `"/temps"` |
 | `latestServiceVersion` | Expected remote-service version; devices reporting an older (or no) `service_version` get a red dot before their name. Defaults to `remote-service/VERSION` | `""` |
 | `showServiceUpdateDot` | Show the red dot for devices running an outdated remote-service | `true` |
-| `tempThresholds` | Temperature thresholds for color coding (°C) | See below |
+| `tempThresholds` | Temperature thresholds for color coding (°C); the Pi 4/5 scale and the fallback for unknown devices | See below |
+| `modelAwareThresholds` | Pick each device's color scale from its reported Pi model or platform. Set `false` to use `tempThresholds` for every device | `true` |
+| `tempThresholdsByModel` | Partial threshold overrides keyed by `pi_model` (e.g. `"3B+"`, `"CM4"`) or `platform` (`"macOS"`, `"Windows"`) | `{}` |
+| `tempThresholdsByHost` | Partial threshold overrides keyed by hostname; applied after `tempThresholdsByModel` | `{}` |
+| `showThrottleFlags` | Show `THR` (throttling now) and `UV` (under-voltage now) badges next to Pis that report them | `true` |
 
 
 
@@ -162,7 +168,9 @@ The aggregate response includes every currently known device, its source IP addr
       "temperature_c": 45.2,
       "fahrenheit": 113.4,
       "pi_model": "4",
+      "pi_model_name": "Raspberry Pi 4 Model B Rev 1.5",
       "pi_ram": "4GB",
+      "throttled": 0,
       "platform": null,
       "cpu_arch": null,
       "temperature": {
@@ -225,7 +233,52 @@ tempThresholds: {
 }
 ```
 
-The defaults are based on Raspberry Pi behavior: Pi 4 and Pi 5 begin soft throttling (reducing CPU frequency) at 80°C and throttle harder at 85°C; Pi 3 and earlier throttle at about 85°C (the Pi 3B+ throttles earlier, around 60°C). Idle Pis typically sit around 40-55°C depending on case and cooling. Adjust the thresholds if your hardware runs hotter or cooler.
+These defaults match the Raspberry Pi 4 and Pi 5 families, which begin soft throttling (reducing CPU frequency) at 80°C and throttle the CPU and GPU at the 85°C hard limit. They are also used for any device whose model is unknown. Idle Pis typically sit around 40-55°C depending on case and cooling.
+
+### Per-Model Thermal Profiles
+
+Raspberry Pi firmware throttles at different temperatures on different boards, so with `modelAwareThresholds: true` (the default) each device is colored against its own limits. The model comes from the `pi_model` field the broadcaster sends; Mac and Windows broadcasters send `platform` instead.
+
+| Profile | Devices (`pi_model` / `platform`) | Throttling | Purple (critical) | Magenta (extreme) |
+|---|---|---|---|---|
+| Pi 4/5 family | `4`, `400`, `CM4`, `5`, `500`, `CM5` | Soft from 80°C, hard limit 85°C | 80°C | 85°C |
+| Pi 3B+/3A+ | `3B+`, `3A+` | Soft limit 60°C (`temp_soft_limit`), hard limit 85°C | 60°C | 85°C |
+| Older Pis | `1`, `2`, `3`, `0`, `0W`, `0W2`, `CM1`, `CM3`, `CM3+` | Hard limit 85°C only | 80°C (approaching limit) | 85°C |
+| Desktop | `macOS`, `Windows`, non-Pi Linux host | Vendor-specific; CPUs run 90-100°C under load | 90°C | 95°C |
+| Unknown | No model or platform reported | — | from `tempThresholds` | from `tempThresholds` |
+
+The full threshold values live in [`lib/thermal.js`](lib/thermal.js). The Pi 4/5 and older-Pi profiles use your `tempThresholds`; the Pi 3B+/3A+ and desktop profiles have their own built-in scales:
+
+```javascript
+// Pi 3B+/3A+               // Desktop
+warm: 45,  warmer: 48,      warm: 60,  warmer: 65,
+hot: 51,   hotter: 54,      hot: 70,   hotter: 75,
+veryHot: 56, severe: 58,    veryHot: 80, severe: 85,
+critical: 60, extreme: 85   critical: 90, extreme: 95
+```
+
+Override any profile partially by model, platform or hostname. Missing tiers are inherited:
+
+```javascript
+config: {
+    // A 3B+ with temp_soft_limit=70 in config.txt
+    tempThresholdsByModel: { "3B+": { critical: 70 } },
+    // One Pi in a hot enclosure
+    tempThresholdsByHost: { "garage-pi": { severe: 70, critical: 75 } }
+}
+```
+
+Set `modelAwareThresholds: false` to color every device with `tempThresholds`, as in earlier versions.
+
+### Live Throttle State
+
+Raspberry Pi broadcasters (remote-service 1.3.0 and later) also send `throttled`, the firmware bitmask reported by `vcgencmd get_throttled`. This reflects what the hardware is really doing, even if `temp_limit` or `temp_soft_limit` has been changed in `config.txt`:
+
+- When a Pi is throttling or at its soft temperature limit **right now** (bits 2 and 3), its temperature is shown at least purple (critical), whatever the thresholds say.
+- With `showThrottleFlags: true`, a magenta `THR` badge marks active throttling or a capped ARM frequency (bits 1-3), and a yellow `UV` badge marks active under-voltage (bit 0), which usually means a weak power supply.
+- Past events since boot (bits 16-19) are passed through in the snapshot `throttled` value but do not change the display.
+
+Older broadcasters simply omit the field. Update them with `remote-service/Pi/update.sh` to get the new model names (`3B+`, `CM4`, `400`, ...) and throttle reporting.
 
 ### Example Configuration
 
