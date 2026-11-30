@@ -20,10 +20,10 @@ import sys
 from pathlib import Path
 
 try:
-    from broadcaster_common import sign_message, DiagnosticsServer
+    from broadcaster_common import sign_message, DiagnosticsServer, parse_pi_model
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from broadcaster_common import sign_message, DiagnosticsServer
+    from broadcaster_common import sign_message, DiagnosticsServer, parse_pi_model
 import time
 import platform
 import logging
@@ -215,7 +215,7 @@ class StatusBroadcaster:
     def get_pi_model(self):
         """
         Detect Raspberry Pi model
-        Returns: Model string like "4", "5", "0W", "0W2", "2", "3", "CM5", or None
+        Returns: e.g. "5", "500", "CM5", "4", "400", "CM4", "3B+", "3", "0W2", or None
         """
         try:
             model_file = Path("/proc/device-tree/model")
@@ -238,24 +238,7 @@ class StatusBroadcaster:
 
     def _parse_pi_model(self, model_str):
         """Parse model string and return simplified model name"""
-        if 'pi 5' in model_str:
-            return "5"
-        elif 'compute module 5' in model_str or 'cm5' in model_str:
-            return "CM5"
-        elif 'pi 4' in model_str:
-            return "4"
-        elif 'pi 3' in model_str:
-            return "3"
-        elif 'pi 2' in model_str:
-            return "2"
-        elif 'zero 2' in model_str:
-            return "0W2"
-        elif 'zero w' in model_str or 'zero wireless' in model_str:
-            return "0W"
-        elif 'zero' in model_str:
-            return "0W"
-        else:
-            return None
+        return parse_pi_model(model_str)
 
     def get_pi_ram(self):
         """

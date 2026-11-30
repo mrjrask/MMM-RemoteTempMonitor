@@ -76,3 +76,9 @@ class StatusTests(unittest.TestCase):
         handler.do_GET()
         self.assertEqual(json.loads(handler.wfile.write.call_args.args[0]), {})
         self.assertEqual(factory.call_args.args[0], ('127.0.0.1', 9878))
+
+    def test_model_detection_matches_temperature_broadcaster(self):
+        item = broadcaster()
+        self.assertEqual(item._parse_pi_model('raspberry pi 3 model b plus rev 1.3'), '3B+')
+        self.assertEqual(item._parse_pi_model('raspberry pi compute module 4 rev 1.0'), 'CM4')
+        self.assertEqual(item._parse_pi_model('raspberry pi 400 rev 1.0'), '400')

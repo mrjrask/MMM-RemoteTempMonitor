@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import sys
+import tempfile
 import threading
 from pathlib import Path
 import unittest
@@ -31,9 +33,70 @@ class PiBroadcasterParsingTests(unittest.TestCase):
         self.assertEqual(module.parse_http_port('70000'), 0)
 
     def test_parse_pi_model(self):
-        self.assertEqual(self.broadcaster._parse_pi_model('Raspberry Pi 5 Model B'), '5')
-        self.assertEqual(self.broadcaster._parse_pi_model('Raspberry Pi Zero 2 W'), '0W2')
-        self.assertEqual(self.broadcaster._parse_pi_model('Raspberry Pi Compute Module 5'), 'CM5')
+        cases = {
+            'Raspberry Pi 5 Model B': '5',
+            'Raspberry Pi 500 Rev 1.0': '500',
+            'Raspberry Pi Compute Module 5': 'CM5',
+            'Raspberry Pi 4 Model B Rev 1.5': '4',
+            'Raspberry Pi 400 Rev 1.0': '400',
+            'Raspberry Pi Compute Module 4 Rev 1.0': 'CM4',
+            'Raspberry Pi 3 Model B Plus Rev 1.3': '3B+',
+            'Raspberry Pi 3 Model A Plus Rev 1.0': '3A+',
+            'Raspberry Pi 3 Model B Rev 1.2': '3',
+            'Raspberry Pi Compute Module 3 Plus Rev 1.0': 'CM3+',
+            'Raspberry Pi Compute Module 3 Rev 1.0': 'CM3',
+            'Raspberry Pi 2 Model B Rev 1.1': '2',
+            'Raspberry Pi Zero 2 W': '0W2',
+            'Raspberry Pi Zero W Rev 1.1': '0W',
+            'Raspberry Pi Zero Rev 1.3': '0',
+            'Raspberry Pi Model B Plus Rev 1.2': '1',
+            'Raspberry Pi 4 Model B Rev 1.5\x00': '4',
+            'Generic Board': None,
+            '': None,
+        }
+        for text, expected in cases.items():
+            self.assertEqual(self.broadcaster._parse_pi_model(text), expected, text)
+
+    def test_parse_throttled_formats(self):
+        common = sys.modules['broadcaster_common']
+        self.assertEqual(common.parse_throttled('throttled=0x50005\n'), 0x50005)
+        self.assertEqual(common.parse_throttled('50005'), 0x50005)
+        self.assertEqual(common.parse_throttled('0x0'), 0)
+        with self.assertRaises(ValueError):
+            common.parse_throttled('throttled=bogus')
+        with self.assertRaises(ValueError):
+            common.parse_throttled('1ffffffff')
+
+    def test_throttle_reader_prefers_sysfs_and_tolerates_missing_sources(self):
+        common = sys.modules['broadcaster_common']
+        with tempfile.TemporaryDirectory() as tmp:
+            fw = Path(tmp) / 'soc' / 'soc:firmware'
+            fw.mkdir(parents=True)
+            (fw / 'get_throttled').write_text('80008\n')
+            reader = common.ThrottleReader(sysfs_glob=str(Path(tmp) / 'soc*' / '*firmware' / 'get_throttled'),
+                                           vcgencmd='/nonexistent/vcgencmd')
+            self.assertEqual(reader.read(), 0x80008)
+            missing = common.ThrottleReader(sysfs_glob=str(Path(tmp) / 'none*'), vcgencmd='/nonexistent/vcgencmd')
+            self.assertIsNone(missing.read())
+            self.assertIsNone(missing.read())
+            self.assertFalse(missing._vcgencmd_available)
+
+    def test_message_carries_model_name_and_throttle_flags(self):
+        self.broadcaster.pi_model = '3B+'
+        self.broadcaster.pi_model_name = 'Raspberry Pi 3 Model B Plus Rev 1.3'
+        data = json.loads(self.broadcaster.create_message(61.2, 0x8))
+        self.assertEqual(data['pi_model'], '3B+')
+        self.assertEqual(data['pi_model_name'], 'Raspberry Pi 3 Model B Plus Rev 1.3')
+        self.assertEqual(data['throttled'], 8)
+        # Unknown optional fields are omitted rather than sent as null.
+        data = json.loads(self.broadcaster.create_message(40.0))
+        self.assertNotIn('throttled', data)
+
+    def test_clean_model_name_strips_control_characters(self):
+        common = sys.modules['broadcaster_common']
+        self.assertEqual(common.clean_model_name('Raspberry Pi 5 Model B Rev 1.0\x00\n'), 'Raspberry Pi 5 Model B Rev 1.0')
+        self.assertEqual(len(common.clean_model_name('x' * 300)), 128)
+        self.assertIsNone(common.clean_model_name('\x00'))
 
     def test_map_ram_to_marketing(self):
         self.assertEqual(self.broadcaster._map_ram_to_marketing(950), '1GB')

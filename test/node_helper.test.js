@@ -121,3 +121,60 @@ test('snapshots require loopback access or a bearer token', () => {
   helper.config.snapshotToken = 'read-secret';
   assert.equal(helper.authorizeSnapshot({ socket: { remoteAddress: '10.0.0.5' }, headers: { authorization: 'Bearer read-secret' } }, denied), true);
 });
+
+test('local host hardware info reports Pi model or platform for thermal profiles', () => {
+  const helper = Object.assign({}, loadNodeHelper());
+  const fs = require('node:fs');
+  const original = fs.readFileSync;
+  fs.readFileSync = (file, ...rest) => {
+    if (file === '/proc/device-tree/model') return 'Raspberry Pi 3 Model B Plus Rev 1.3\u0000';
+    return original.call(fs, file, ...rest);
+  };
+  try {
+    const info = helper.getLocalHostHardwareInfo();
+    assert.equal(info.model, '3B+');
+    assert.equal(info.modelName, 'Raspberry Pi 3 Model B Plus Rev 1.3');
+    assert.equal(info.platform, null);
+  } finally {
+    fs.readFileSync = original;
+  }
+  fs.readFileSync = (file, ...rest) => {
+    if (file === '/proc/device-tree/model') throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    return original.call(fs, file, ...rest);
+  };
+  try {
+    const info = helper.getLocalHostHardwareInfo();
+    assert.equal(info.model, null);
+    assert.equal(info.platform, require('node:os').platform());
+  } finally {
+    fs.readFileSync = original;
+  }
+});
+
+test('readLocalThrottled parses sysfs and degrades to null without vcgencmd', async () => {
+  const helper = Object.assign({}, loadNodeHelper());
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'throttle-'));
+  const file = path.join(dir, 'get_throttled');
+  fs.writeFileSync(file, '50005\n');
+  helper.localThrottleSource = { sysfs: file };
+  assert.equal(await new Promise(resolve => helper.readLocalThrottled(resolve)), 0x50005);
+  helper.localThrottleSource = { vcgencmd: false };
+  assert.equal(await new Promise(resolve => helper.readLocalThrottled(resolve)), null);
+  // An unreadable sysfs file falls back to vcgencmd instead of giving up.
+  fs.writeFileSync(file, 'garbage\n');
+  helper.localThrottleSource = { sysfs: file };
+  const fakeBin = path.join(dir, 'vcgencmd');
+  fs.writeFileSync(fakeBin, '#!/bin/sh\necho throttled=0x8\n', { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${dir}${path.delimiter}${originalPath}`;
+  try {
+    assert.equal(await new Promise(resolve => helper.readLocalThrottled(resolve)), 0x8);
+    assert.deepEqual(helper.localThrottleSource, { vcgencmd: true });
+  } finally {
+    process.env.PATH = originalPath;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});

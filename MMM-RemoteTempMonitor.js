@@ -32,9 +32,21 @@ Module.register("MMM-RemoteTempMonitor", {
         latestServiceVersion: "",      // Override the expected remote-service version (defaults to remote-service/VERSION)
         showServiceUpdateDot: true,    // Show a red dot before devices running an outdated remote-service
 
+        showThrottleFlags: true,       // Show THR / UV badges when a Pi reports throttling or under-voltage now
+
+        // Pick color thresholds per device from its reported Pi model or platform
+        // (see lib/thermal.js). Set false to use tempThresholds for every device.
+        modelAwareThresholds: true,
+        // Optional partial overrides, keyed by pi_model ("3B+", "4", "CM4", ...) or
+        // platform ("macOS", "Windows"), and by hostname. Later wins: model, then host.
+        tempThresholdsByModel: {},
+        tempThresholdsByHost: {},
+
         // Temperature thresholds for color coding (in Celsius). Each value is the
-        // temperature at which that color starts; below `warm` is green. Raspberry
-        // Pi 4/5 begin soft throttling at 80C and hard throttle at 85C.
+        // temperature at which that color starts; below `warm` is green. This is
+        // the Raspberry Pi 4/5 scale (soft throttle at 80C, hard limit 85C) and the
+        // fallback for devices whose model is unknown. Pi 3B+/3A+ (soft limit 60C)
+        // and Mac/Windows hosts get their own built-in scales.
         tempThresholds: {
             warm: 50,        // 50-55: lime
             warmer: 55,      // 55-60: yellow
@@ -77,6 +89,10 @@ Module.register("MMM-RemoteTempMonitor", {
 
     getStyles: function() {
         return ["MMM-RemoteTempMonitor.css"];
+    },
+
+    getScripts: function() {
+        return [this.file("lib/thermal.js")];
     },
 
     socketNotificationReceived: function(notification, payload) {
@@ -207,10 +223,24 @@ Module.register("MMM-RemoteTempMonitor", {
             }
             hostnameCell.appendChild(document.createTextNode(displayName));
             hostnameCell.className = "hostname";
+
+            const assessment = this.assessDevice(device);
+            if (this.config.showThrottleFlags && assessment.flags.length > 0) {
+                assessment.flags.forEach(flag => {
+                    const badge = document.createElement("span");
+                    badge.className = `throttle-flag throttle-flag-${flag.code.toLowerCase()}`;
+                    badge.textContent = flag.code;
+                    badge.title = flag.title;
+                    hostnameCell.appendChild(badge);
+                });
+            }
+            if (device.pi_model_name) {
+                hostnameCell.title = device.pi_model_name;
+            }
             row.appendChild(hostnameCell);
 
             // Get temperature color class
-            const colorClass = this.getTempColorClass(device.celsius);
+            const colorClass = assessment.className;
 
             // Celsius column
             if (this.config.showCelsius) {
@@ -269,7 +299,30 @@ Module.register("MMM-RemoteTempMonitor", {
         return `${ageMinutes}m ago`;
     },
 
-    getTempColorClass: function(celsius) {
+    getThermal: function() {
+        if (typeof RemoteTempThermal !== "undefined") return RemoteTempThermal;
+        if (typeof require === "function") {
+            try { return require("./lib/thermal"); } catch (err) { /* browser without the script */ }
+        }
+        return null;
+    },
+
+    // Color class plus firmware flags for one device, using its model's thermal profile.
+    assessDevice: function(device) {
+        const thermal = this.getThermal();
+        if (!thermal) {
+            return { className: this.getTempColorClass(device.celsius), flags: [] };
+        }
+        const result = thermal.assess(device, this.config);
+        return { className: result.tier.className, flags: thermal.throttleFlags(result.throttle) };
+    },
+
+    getTempColorClass: function(celsius, device) {
+        const thermal = this.getThermal();
+        if (thermal) {
+            const subject = Object.assign({}, device || {}, { celsius });
+            return thermal.assess(subject, this.config).tier.className;
+        }
         const thresholds = this.config.tempThresholds;
         const tiers = [
             ["extreme", "temp-extreme"],

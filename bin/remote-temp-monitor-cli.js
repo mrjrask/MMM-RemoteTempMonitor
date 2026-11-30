@@ -6,6 +6,7 @@
 const dgram = require("dgram");
 const os = require("os");
 const protocol = require("../lib/protocol");
+const thermal = require("../lib/thermal");
 
 const DEFAULTS = {
     port: 9876,
@@ -17,16 +18,10 @@ const DEFAULTS = {
     devicesPerPage: 9,
     clearScreen: true,
     sharedSecret: process.env.TEMP_MONITOR_SHARED_SECRET || "",
-    tempThresholds: {
-        warm: 50,
-        warmer: 55,
-        hot: 60,
-        hotter: 65,
-        veryHot: 70,
-        severe: 75,
-        critical: 80,
-        extreme: 85
-    }
+    modelAwareThresholds: true,
+    tempThresholdsByModel: {},
+    tempThresholdsByHost: {},
+    tempThresholds: { ...thermal.DEFAULT_THRESHOLDS }
 };
 
 function parseArgs(argv) {
@@ -75,6 +70,9 @@ function parseArgs(argv) {
             case "--no-clear":
                 config.clearScreen = false;
                 break;
+            case "--single-scale":
+                config.modelAwareThresholds = false;
+                break;
             case "--shared-secret":
                 if (!next) {
                     throw new Error("--shared-secret requires a value");
@@ -114,27 +112,20 @@ Options:
       --celsius-only       Show only Celsius values
       --fahrenheit-only    Show only Fahrenheit values
       --no-clear           Do not clear the terminal between refreshes
+      --single-scale       Use the Pi 4/5 color scale for every device instead of per-model scales
       --shared-secret <s>  Require matching HMAC signature (or TEMP_MONITOR_SHARED_SECRET)
   -h, --help               Show this help message`);
 }
 
-function getTempLabel(celsius, thresholds) {
-    const tiers = [
-        ["extreme", "Extreme"],
-        ["critical", "Critical"],
-        ["severe", "Severe"],
-        ["veryHot", "Very hot"],
-        ["hotter", "Hotter"],
-        ["hot", "Hot"],
-        ["warmer", "Warmer"],
-        ["warm", "Warm"]
-    ];
-    for (const [key, label] of tiers) {
-        if (typeof thresholds[key] === "number" && celsius >= thresholds[key]) {
-            return label;
-        }
+// Pass a device (with pi_model/platform/throttled) and the CLI config to use the
+// per-model scale; a bare thresholds object keeps the original single-scale behavior.
+function getTempLabel(celsius, thresholdsOrDevice, config) {
+    if (config) {
+        const result = thermal.assess({ ...thresholdsOrDevice, celsius }, config);
+        const flags = thermal.throttleFlags(result.throttle).map(flag => flag.code);
+        return [result.tier.label, ...flags].join(" ");
     }
-    return "Normal";
+    return thermal.getTier(celsius, thresholdsOrDevice || thermal.DEFAULT_THRESHOLDS).label;
 }
 
 function getDisplayName(device) {
@@ -197,7 +188,7 @@ function render(devicesById, config, status) {
     if (config.showFahrenheit) {
         columns.push(pad("°F", 6, true));
     }
-    columns.push(pad("Status", 10), pad("Last seen", 10), "IP");
+    columns.push(pad("Status", 15), pad("Last seen", 10), "IP");
 
     console.log(columns.join("  "));
     console.log("-".repeat(columns.join("  ").length));
@@ -212,7 +203,7 @@ function render(devicesById, config, status) {
             row.push(pad(device.fahrenheit.toFixed(1), 6, true));
         }
         row.push(
-            pad(getTempLabel(device.celsius, config.tempThresholds), 10),
+            pad(getTempLabel(device.celsius, device, config), 15),
             pad(`${ageSeconds}s ago`, 10),
             device.ip
         );
@@ -243,6 +234,7 @@ function handleMessage(msg, rinfo, devicesById, config = DEFAULTS) {
         fahrenheit: validated.fahrenheit,
         pi_model: data.pi_model || null,
         pi_ram: data.pi_ram || null,
+        throttled: Number.isSafeInteger(data.throttled) ? data.throttled : null,
         platform: data.platform || null,
         cpu_arch: data.cpu_arch || null,
         lastSeen: Date.now(),

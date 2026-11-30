@@ -171,3 +171,24 @@
     font-size: 0.85em;
     white-space: nowrap;
 }
+
+/* Firmware state badges: THR = throttled now, UV = under-voltage now */
+.mmm-remote-temp-monitor .throttle-flag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 0.7em;
+    font-weight: bold;
+    line-height: 1.4;
+    vertical-align: middle;
+    color: #000;
+}
+
+.mmm-remote-temp-monitor .throttle-flag-thr {
+    background-color: #ff00ff;
+}
+
+.mmm-remote-temp-monitor .throttle-flag-uv {
+    background-color: #ffd700;
+}
