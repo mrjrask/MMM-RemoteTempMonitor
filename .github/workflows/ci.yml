@@ -33,6 +33,6 @@ jobs:
           python -m unittest discover -s test -p 'test_*.py' -v
       - name: Shell syntax
         run: |
-          for script in remote-service/install.sh remote-service/Pi/install.sh remote-service/Pi/update.sh remote-service/Mac/install.sh; do
+          for script in remote-service/install.sh remote-service/Pi/install.sh remote-service/Pi/update.sh remote-service/Mac/install.sh remote-service/Mac/update.sh; do
             bash -n "$script"
           done

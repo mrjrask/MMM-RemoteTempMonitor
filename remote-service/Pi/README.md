@@ -60,7 +60,7 @@ cd MMM-RemoteTempMonitor/remote-service/Pi
 sudo ./update.sh
 ```
 
-The update script uses files from this checkout; run `git pull --ff-only` first to download changes. It updates the temperature service and, when installed, the status service, preserving existing environment configuration. It can be invoked from any directory.
+The update script first runs `git pull --ff-only` (as the invoking user when run with sudo) to download changes, then installs from this checkout. It updates the temperature service and, when installed, the status service, preserving existing environment configuration. It can be invoked from any directory.
 
 ### Option 2: Manual update
 ```bash

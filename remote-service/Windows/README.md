@@ -22,6 +22,17 @@ The installer:
 - Installs required Python dependencies (`wmi`, `pywin32`)
 - Registers a scheduled task that runs at startup as SYSTEM
 
+## Updating
+
+Open PowerShell as Administrator and run:
+
+```powershell
+cd MMM-RemoteTempMonitor\remote-service\Windows
+.\update.ps1
+```
+
+The update script runs `git pull --ff-only` on the checkout (Git must be on PATH), then reruns the installer to copy the new files and restart the scheduled task. If the pull fails, the update stops before anything is reinstalled.
+
 ## Temperature Sources
 
 The script checks multiple sources for temperature data:

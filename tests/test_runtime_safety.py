@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
-import os
+import os, shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,7 +49,29 @@ class RuntimeSafetyTests(unittest.TestCase):
             python = folder/'python3'
             python.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
             python.chmod(0o755)
+            git_log = folder/'git.log'
+            git = folder/'git'
+            git.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{git_log}"\n')
+            git.chmod(0o755)
             env = {**os.environ, 'PATH': str(folder) + os.pathsep + os.environ['PATH']}
+            env.pop('SUDO_USER', None)
             for name, args in [('install.sh', []), ('update.sh', ['--update'])]:
                 result = subprocess.run(['bash', str(ROOT/'remote-service/Pi'/name)], cwd=folder, env=env, capture_output=True, text=True, check=True)
-                self.assertEqual(result.stdout.splitlines(), [str(ROOT/'remote-service/Pi/install-full.sh'), *args])
+                self.assertEqual([line for line in result.stdout.splitlines() if not line.startswith('Pulling')], [str(ROOT/'remote-service/Pi/install-full.sh'), *args])
+            self.assertEqual(git_log.read_text().splitlines(), ['-C', str(ROOT), 'pull', '--ff-only'])
+
+    @unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'Mac updater requires root')
+    def test_mac_update_pulls_then_reinstalls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            mac = folder/'repo/remote-service/Mac'
+            mac.mkdir(parents=True)
+            shutil.copy(ROOT/'remote-service/Mac/update.sh', mac/'update.sh')
+            (mac/'install.sh').write_text('#!/bin/sh\necho install "$@"\n')
+            (mac/'install.sh').chmod(0o755)
+            (folder/'git').write_text('#!/bin/sh\necho git "$@"\n')
+            (folder/'git').chmod(0o755)
+            env = {**os.environ, 'PATH': str(folder) + os.pathsep + os.environ['PATH']}
+            env.pop('SUDO_USER', None)
+            result = subprocess.run(['bash', str(mac/'update.sh'), '-x'], cwd=folder, env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout.splitlines()[1:], [f'git -C {(folder/"repo").resolve()} pull --ff-only', 'install -x'])
