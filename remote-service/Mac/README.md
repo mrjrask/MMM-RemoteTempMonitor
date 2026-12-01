@@ -20,6 +20,15 @@ The installer:
 - Installs a LaunchDaemon at `/Library/LaunchDaemons/com.remote-temp-monitor.plist`
 - Starts the service immediately
 
+## Updating
+
+```bash
+cd MMM-RemoteTempMonitor/remote-service/Mac
+sudo ./update.sh
+```
+
+The update script runs `git pull --ff-only` (as the invoking user) on the checkout, then reruns the installer to copy the new files and restart the LaunchDaemon. If the pull fails (local changes or diverged history), the update stops before anything is reinstalled.
+
 ## How It Works
 
 The broadcaster uses `powermetrics --samplers smc` to read the CPU temperature. This is compatible with both Intel and Apple Silicon Macs, but it requires root access. The LaunchDaemon runs as root to ensure access to the SMC sampler.
