@@ -49,7 +49,13 @@ class RuntimeSafetyTests(unittest.TestCase):
             python = folder/'python3'
             python.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
             python.chmod(0o755)
+            git_log = folder/'git.log'
+            git = folder/'git'
+            git.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{git_log}"\n')
+            git.chmod(0o755)
             env = {**os.environ, 'PATH': str(folder) + os.pathsep + os.environ['PATH']}
+            env.pop('SUDO_USER', None)
             for name, args in [('install.sh', []), ('update.sh', ['--update'])]:
                 result = subprocess.run(['bash', str(ROOT/'remote-service/Pi'/name)], cwd=folder, env=env, capture_output=True, text=True, check=True)
-                self.assertEqual(result.stdout.splitlines(), [str(ROOT/'remote-service/Pi/install-full.sh'), *args])
+                self.assertEqual([line for line in result.stdout.splitlines() if not line.startswith('Pulling')], [str(ROOT/'remote-service/Pi/install-full.sh'), *args])
+            self.assertEqual(git_log.read_text().splitlines(), ['-C', str(ROOT), 'pull', '--ff-only'])
