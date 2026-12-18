@@ -91,6 +91,12 @@ sudo ./install.sh
 
 The installer starts both temperature and status broadcasters. The optional [status display](README-STATUS.md) shows package updates and local repository changes. New services run as the account invoking sudo; existing service accounts and environment configuration are preserved.
 
+### Device load
+
+The **Load** column between Device and °C shows the 1-, 5-, and 15-minute system load averages (for example, `0.25 / 0.50 / 0.75`). Values use gray text at 51% of the temperature font size, including on small screens. Load averages count runnable or waiting tasks; they are not CPU percentages.
+
+Update the remote broadcasters to version 1.4.0 or later to report load (on Pis, run `remote-service/Pi/update.sh`). Older broadcasters and unsupported platforms, including Windows, show `—`. The optional local host monitor also reports load on supported systems. Temperature packets and HTTP snapshots expose these values as a three-number `load` array.
+
 ## Configuration Options
 
 Here are the configuration options for the MagicMirror module:

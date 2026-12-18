@@ -10,10 +10,10 @@ import sys
 from pathlib import Path
 
 try:
-    from broadcaster_common import sign_message, DiagnosticsServer, parse_pi_model, clean_model_name, ThrottleReader
+    from broadcaster_common import read_load_average, sign_message, DiagnosticsServer, parse_pi_model, clean_model_name, ThrottleReader
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from broadcaster_common import sign_message, DiagnosticsServer, parse_pi_model, clean_model_name, ThrottleReader
+    from broadcaster_common import read_load_average, sign_message, DiagnosticsServer, parse_pi_model, clean_model_name, ThrottleReader
 import time
 import platform
 import logging
@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
 # Keep in sync with remote-service/VERSION (checked by tests)
-SERVICE_VERSION = "1.3.0"
+SERVICE_VERSION = "1.4.0"
 
 # Configuration
 BROADCAST_PORT = 9876
@@ -154,6 +154,7 @@ class TemperatureBroadcaster:
                 "pi_model_name": getattr(self, "pi_model_name", None),
                 "pi_ram": self.pi_ram,
                 "throttled": throttled,
+                "load": read_load_average(),
                 "service_version": SERVICE_VERSION,
                 "timestamp": int(time.time())
             }
@@ -207,6 +208,7 @@ class TemperatureBroadcaster:
             "pi_model_name": snapshot.get("pi_model_name"),
             "pi_ram": snapshot["pi_ram"],
             "throttled": snapshot.get("throttled"),
+            "load": snapshot.get("load"),
             "service_version": snapshot["service_version"],
             "lastSeen": snapshot["timestamp"] * 1000,
             "ip": None
@@ -343,6 +345,7 @@ class TemperatureBroadcaster:
             "pi_model_name": getattr(self, "pi_model_name", None),
             "pi_ram": self.pi_ram,
             "throttled": throttled,
+            "load": read_load_average(),
             "service_version": SERVICE_VERSION,
             "timestamp": int(time.time())
         }

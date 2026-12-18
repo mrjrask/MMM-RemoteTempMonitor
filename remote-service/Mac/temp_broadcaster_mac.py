@@ -9,10 +9,10 @@ import sys
 from pathlib import Path
 
 try:
-    from broadcaster_common import sign_message, DiagnosticsServer
+    from broadcaster_common import read_load_average, sign_message, DiagnosticsServer
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from broadcaster_common import sign_message, DiagnosticsServer
+    from broadcaster_common import read_load_average, sign_message, DiagnosticsServer
 import logging
 import os
 import platform
@@ -21,7 +21,7 @@ import subprocess
 import time
 
 # Keep in sync with remote-service/VERSION (checked by tests)
-SERVICE_VERSION = "1.3.0"
+SERVICE_VERSION = "1.4.0"
 
 # Configuration
 BROADCAST_PORT = 9876
@@ -133,6 +133,7 @@ class TemperatureBroadcaster:
             },
             "platform": "macOS",
             "cpu_arch": self.cpu_arch,
+            "load": read_load_average(),
             "service_version": SERVICE_VERSION,
             "timestamp": int(time.time()),
         }

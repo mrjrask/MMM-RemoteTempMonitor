@@ -165,6 +165,12 @@ Module.register("MMM-RemoteTempMonitor", {
         hostHeader.className = "hostname-header";
         headerRow.appendChild(hostHeader);
 
+        const loadHeader = document.createElement("th");
+        loadHeader.textContent = "Load";
+        loadHeader.className = "load-header";
+        loadHeader.title = "System load averages (1, 5, 15 minutes)";
+        headerRow.appendChild(loadHeader);
+
         if (this.config.showCelsius) {
             const celsiusHeader = document.createElement("th");
             celsiusHeader.textContent = "°C";
@@ -239,6 +245,12 @@ Module.register("MMM-RemoteTempMonitor", {
             }
             row.appendChild(hostnameCell);
 
+            const loadCell = document.createElement("td");
+            loadCell.className = "load";
+            loadCell.textContent = this.formatLoad(device.load);
+            loadCell.title = "System load averages (1, 5, 15 minutes)";
+            row.appendChild(loadCell);
+
             // Get temperature color class
             const colorClass = assessment.className;
 
@@ -283,6 +295,14 @@ Module.register("MMM-RemoteTempMonitor", {
         }
 
         return wrapper;
+    },
+
+    formatLoad: function(load) {
+        if (!Array.isArray(load) || load.length !== 3 ||
+            !load.every(value => typeof value === "number" && Number.isFinite(value) && value >= 0)) {
+            return "—";
+        }
+        return load.map(value => value.toFixed(2)).join(" / ");
     },
 
     formatLastSeen: function(lastSeen) {
