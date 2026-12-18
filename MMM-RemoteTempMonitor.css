@@ -200,7 +200,7 @@
 
 .mmm-remote-temp-monitor .load {
     color: #aaa;
-    font-size: calc(var(--temperature-font-size) * 0.51);
+    font-size: calc(var(--temperature-font-size) * 0.7);
     text-align: right;
     white-space: nowrap;
 }
