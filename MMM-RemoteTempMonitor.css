@@ -4,6 +4,7 @@
  */
 
 .mmm-remote-temp-monitor {
+    --temperature-font-size: 1.1em;
     text-align: left;
     opacity: 1;
     transition: opacity var(--page-fade-duration, 1000ms) ease-in-out;
@@ -56,7 +57,7 @@
 .mmm-remote-temp-monitor .temperature {
     text-align: right;
     font-weight: bold;
-    font-size: 1.1em;
+    font-size: var(--temperature-font-size);
 }
 
 .mmm-remote-temp-monitor .pagination-dots {
@@ -156,8 +157,8 @@
         padding: 1px 8px;
     }
 
-    .mmm-remote-temp-monitor .temperature {
-        font-size: 1em;
+    .mmm-remote-temp-monitor {
+        --temperature-font-size: 1em;
     }
 }
 
@@ -191,4 +192,15 @@
 
 .mmm-remote-temp-monitor .throttle-flag-uv {
     background-color: #ffd700;
+}
+
+.mmm-remote-temp-monitor .load-header {
+    text-align: right;
+}
+
+.mmm-remote-temp-monitor .load {
+    color: #aaa;
+    font-size: calc(var(--temperature-font-size) * 0.51);
+    text-align: right;
+    white-space: nowrap;
 }

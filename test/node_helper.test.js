@@ -178,3 +178,18 @@ test('readLocalThrottled parses sysfs and degrades to null without vcgencmd', as
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+
+test('received load survives frontend updates and aggregate snapshots', () => {
+  const helper = loadNodeHelper();
+  helper.config = {};
+  helper.devices = {};
+  helper.queueUpdate = () => {};
+  const packet = { type: 'temperature', hostname: 'pi', temperature: { celsius: 40, fahrenheit: 104 }, load: [0, 0.5, 1.25] };
+  helper.handleMessage(Buffer.from(JSON.stringify(packet)), { address: '10.0.0.5' });
+  assert.deepEqual(helper.devices['10.0.0.5:pi'].load, packet.load);
+  assert.deepEqual(helper.getTemperatureSnapshot().devices[0].load, packet.load);
+  delete packet.load;
+  helper.handleMessage(Buffer.from(JSON.stringify(packet)), { address: '10.0.0.5' });
+  assert.equal(helper.devices['10.0.0.5:pi'].load, null);
+});

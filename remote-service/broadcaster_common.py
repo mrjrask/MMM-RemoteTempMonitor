@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import math
+import os
 import re
 import subprocess
 import threading
@@ -20,6 +21,14 @@ def _normalize(value):
     if isinstance(value, list):
         return [_normalize(item) for item in value]
     return value
+
+
+def read_load_average():
+    """Return 1-, 5-, 15-minute system load, or None on unsupported platforms."""
+    try:
+        return [round(value, 2) for value in os.getloadavg()]
+    except (AttributeError, OSError):
+        return None
 
 
 def sign_message(message, secret):

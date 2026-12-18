@@ -7,6 +7,7 @@ import tempfile
 import threading
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / 'remote-service' / 'Pi' / 'temp_broadcaster.py'
 spec = importlib.util.spec_from_file_location('temp_broadcaster', MODULE_PATH)
@@ -24,6 +25,25 @@ class PiBroadcasterParsingTests(unittest.TestCase):
         self.broadcaster.latest_snapshot = None
         self.broadcaster.snapshot_lock = threading.Lock()
 
+
+    def test_load_is_reported_in_packets_and_http_snapshots(self):
+        with patch.object(module, 'read_load_average', return_value=[0, 0.5, 1.25]):
+            self.broadcaster.shared_secret = 'test-secret'
+            data = json.loads(self.broadcaster.create_message(40.0))
+            signature = data.pop('hmac')
+            self.assertEqual(signature, module.sign_message(data, 'test-secret'))
+            self.assertEqual(data['load'], [0, 0.5, 1.25])
+            self.broadcaster.update_latest_snapshot(40.0)
+            snapshot = self.broadcaster.create_http_snapshot(self.broadcaster.latest_snapshot)
+            self.assertEqual(snapshot['devices'][0]['load'], data['load'])
+
+    def test_load_reader_handles_unsupported_platforms(self):
+        common = sys.modules['broadcaster_common']
+        with patch.object(common.os, 'getloadavg', return_value=(0.125, 0.5, 1.25), create=True):
+            self.assertEqual(common.read_load_average(), [0.12, 0.5, 1.25])
+        for error in (OSError, AttributeError):
+            with patch.object(common.os, 'getloadavg', side_effect=error, create=True):
+                self.assertIsNone(common.read_load_average())
 
     def test_parse_http_port_handles_invalid_values(self):
         self.assertEqual(module.parse_http_port(None), 9876)
