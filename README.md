@@ -282,6 +282,7 @@ Raspberry Pi broadcasters (remote-service 1.3.0 and later) also send `throttled`
 
 - When a Pi is throttling or at its soft temperature limit **right now** (bits 2 and 3), its temperature is shown at least purple (critical), whatever the thresholds say.
 - With `showThrottleFlags: true`, a magenta `THR` badge marks active throttling or a capped ARM frequency (bits 1-3), and a yellow `UV` badge marks active under-voltage (bit 0), which usually means a weak power supply.
+- Space for both badges is reserved while `showThrottleFlags` is enabled, so indicators appearing or clearing do not change the module width. Set it to `false` to remove the badges and their reserved space.
 - Past events since boot (bits 16-19) are passed through in the snapshot `throttled` value but do not change the display.
 
 Older broadcasters simply omit the field. Update them with `remote-service/Pi/update.sh` to get the new model names (`3B+`, `CM4`, `400`, ...) and throttle reporting.

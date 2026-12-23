@@ -231,14 +231,23 @@ Module.register("MMM-RemoteTempMonitor", {
             hostnameCell.className = "hostname";
 
             const assessment = this.assessDevice(device);
-            if (this.config.showThrottleFlags && assessment.flags.length > 0) {
-                assessment.flags.forEach(flag => {
+            if (this.config.showThrottleFlags) {
+                // Keep both slots in the layout, including when neither flag is active.
+                const flags = document.createElement("span");
+                flags.className = "throttle-flags";
+                ["THR", "UV"].forEach(code => {
+                    const flag = assessment.flags.find(flag => flag.code === code);
                     const badge = document.createElement("span");
-                    badge.className = `throttle-flag throttle-flag-${flag.code.toLowerCase()}`;
-                    badge.textContent = flag.code;
-                    badge.title = flag.title;
-                    hostnameCell.appendChild(badge);
+                    badge.className = `throttle-flag throttle-flag-${code.toLowerCase()}`;
+                    badge.textContent = code;
+                    if (flag) {
+                        badge.title = flag.title;
+                    } else {
+                        badge.className += " throttle-flag-inactive";
+                    }
+                    flags.appendChild(badge);
                 });
+                hostnameCell.appendChild(flags);
             }
             if (device.pi_model_name) {
                 hostnameCell.title = device.pi_model_name;
