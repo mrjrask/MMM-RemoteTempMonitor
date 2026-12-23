@@ -13,7 +13,7 @@ MMM-RemoteTempMonitor displays real-time CPU temperatures from Raspberry Pi devi
 - **Real-time monitoring** - Displays CPU temperatures from multiple Raspberry Pi devices
 - **Color-coded display** - Temperature values change color from green (normal) to purple (critical)
 - **Model-aware color scales** - Each device is colored against its own throttling limits (Pi 4/5, Pi 3B+, older Pis, Mac/Windows)
-- **Live throttle flags** - Pis report their firmware throttle state; `THR` and `UV` badges show active throttling and under-voltage
+- **Live throttle flags** - Compact magenta and yellow dots show active throttling and under-voltage; hover for details
 - **Automatic discovery** - Devices are automatically detected when they broadcast
 - **Hostname identification** - Each device is identified by its hostname
 - **Dual temperature units** - Shows both Celsius and Fahrenheit (configurable)
@@ -129,7 +129,7 @@ Here are the configuration options for the MagicMirror module:
 | `modelAwareThresholds` | Pick each device's color scale from its reported Pi model or platform. Set `false` to use `tempThresholds` for every device | `true` |
 | `tempThresholdsByModel` | Partial threshold overrides keyed by `pi_model` (e.g. `"3B+"`, `"CM4"`) or `platform` (`"macOS"`, `"Windows"`) | `{}` |
 | `tempThresholdsByHost` | Partial threshold overrides keyed by hostname; applied after `tempThresholdsByModel` | `{}` |
-| `showThrottleFlags` | Show `THR` (throttling now) and `UV` (under-voltage now) badges next to Pis that report them | `true` |
+| `showThrottleFlags` | Show compact dots for active throttling (magenta) and under-voltage (yellow) | `true` |
 
 
 
@@ -281,8 +281,8 @@ Set `modelAwareThresholds: false` to color every device with `tempThresholds`, a
 Raspberry Pi broadcasters (remote-service 1.3.0 and later) also send `throttled`, the firmware bitmask reported by `vcgencmd get_throttled`. This reflects what the hardware is really doing, even if `temp_limit` or `temp_soft_limit` has been changed in `config.txt`:
 
 - When a Pi is throttling or at its soft temperature limit **right now** (bits 2 and 3), its temperature is shown at least purple (critical), whatever the thresholds say.
-- With `showThrottleFlags: true`, a magenta `THR` badge marks active throttling or a capped ARM frequency (bits 1-3), and a yellow `UV` badge marks active under-voltage (bit 0), which usually means a weak power supply.
-- Space for both badges is reserved while `showThrottleFlags` is enabled, so indicators appearing or clearing do not change the module width. Set it to `false` to remove the badges and their reserved space.
+- With `showThrottleFlags: true`, a magenta dot marks active throttling or a capped ARM frequency (bits 1-3), and a yellow dot marks active under-voltage (bit 0), which usually means a weak power supply. Hover over a dot for its `THR` or `UV` description.
+- Both 6px dots fit within the device column's existing padding, so indicators add no width and do not shift the layout when they appear or clear. Set `showThrottleFlags: false` to hide them.
 - Past events since boot (bits 16-19) are passed through in the snapshot `throttled` value but do not change the display.
 
 Older broadcasters simply omit the field. Update them with `remote-service/Pi/update.sh` to get the new model names (`3B+`, `CM4`, `400`, ...) and throttle reporting.

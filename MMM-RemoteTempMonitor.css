@@ -30,6 +30,7 @@
 }
 
 .mmm-remote-temp-monitor .hostname {
+    position: relative;
     font-weight: normal;
     padding-right: 20px;
 }
@@ -173,26 +174,20 @@
     white-space: nowrap;
 }
 
-/* Firmware state badges: THR = throttled now, UV = under-voltage now */
+/* Compact firmware indicators fit inside the existing 20px hostname padding. */
 .mmm-remote-temp-monitor .throttle-flags {
-    display: inline-flex;
-    white-space: nowrap;
-}
-
-.mmm-remote-temp-monitor .throttle-flag-inactive {
-    visibility: hidden;
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    gap: 3px;
 }
 
 .mmm-remote-temp-monitor .throttle-flag {
-    display: inline-block;
-    margin-left: 6px;
-    padding: 0 4px;
-    border-radius: 3px;
-    font-size: 0.7em;
-    font-weight: bold;
-    line-height: 1.4;
-    vertical-align: middle;
-    color: #000;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
 }
 
 .mmm-remote-temp-monitor .throttle-flag-thr {
