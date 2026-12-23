@@ -32,7 +32,7 @@ Module.register("MMM-RemoteTempMonitor", {
         latestServiceVersion: "",      // Override the expected remote-service version (defaults to remote-service/VERSION)
         showServiceUpdateDot: true,    // Show a red dot before devices running an outdated remote-service
 
-        showThrottleFlags: true,       // Show THR / UV badges when a Pi reports throttling or under-voltage now
+        showThrottleFlags: true,       // Show compact dots for active throttling or under-voltage
 
         // Pick color thresholds per device from its reported Pi model or platform
         // (see lib/thermal.js). Set false to use tempThresholds for every device.
@@ -231,20 +231,16 @@ Module.register("MMM-RemoteTempMonitor", {
             hostnameCell.className = "hostname";
 
             const assessment = this.assessDevice(device);
-            if (this.config.showThrottleFlags) {
-                // Keep both slots in the layout, including when neither flag is active.
+            if (this.config.showThrottleFlags && assessment.flags.length > 0) {
+                // Position compact indicators within the hostname's existing padding.
                 const flags = document.createElement("span");
                 flags.className = "throttle-flags";
-                ["THR", "UV"].forEach(code => {
-                    const flag = assessment.flags.find(flag => flag.code === code);
+                assessment.flags.forEach(flag => {
                     const badge = document.createElement("span");
-                    badge.className = `throttle-flag throttle-flag-${code.toLowerCase()}`;
-                    badge.textContent = code;
-                    if (flag) {
-                        badge.title = flag.title;
-                    } else {
-                        badge.className += " throttle-flag-inactive";
-                    }
+                    badge.className = `throttle-flag throttle-flag-${flag.code.toLowerCase()}`;
+                    badge.title = `${flag.code}: ${flag.title}`;
+                    badge.setAttribute("role", "img");
+                    badge.setAttribute("aria-label", badge.title);
                     flags.appendChild(badge);
                 });
                 hostnameCell.appendChild(flags);
